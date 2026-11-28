@@ -5,6 +5,24 @@ import { readCloud, saveCloud } from "./cloud";
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const recoveryKey = "series-lab-password-recovery";
+const authHash = new URLSearchParams(window.location.hash.slice(1));
+const authQuery = new URLSearchParams(window.location.search);
+const linkError = authHash.has("error") || authQuery.has("error");
+const recoveryLink = authHash.get("type") === "recovery";
+if (linkError) {
+  for (const name of ["error", "error_code", "error_description"]) authQuery.delete(name);
+  const query = authQuery.toString();
+  window.history.replaceState(null, "", window.location.pathname + (query ? `?${query}` : ""));
+}
+function recoveryOwner(value) {
+  try {
+    if (value === undefined) return window.sessionStorage.getItem(recoveryKey);
+    if (value) window.sessionStorage.setItem(recoveryKey, value);
+    else window.sessionStorage.removeItem(recoveryKey);
+  } catch { return null; }
+  return value;
+}
 let client = null;
 let configError = "";
 if (url || key) {
@@ -18,18 +36,40 @@ export default function CloudPanel({ workspace, cloudMode, switchWorkspace }) {
   const [session, setSession] = useState(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [recovering, setRecovering] = useState(false);
   const [revision, setRevision] = useState(null);
   const [owner, setOwner] = useState(null);
   const [saved, setSaved] = useState("");
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(linkError ? "This link is invalid or expired. Request a new reset email." : "");
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
+  const emailInput = useRef(null);
   const latest = useRef({ workspace, session, cloudMode });
   latest.current = { workspace, session, cloudMode };
 
   useEffect(() => {
     if (!client) return;
-    const { data: { subscription } } = client.auth.onAuthStateChange((_event, next) => setSession(next));
+    const { data: { subscription } } = client.auth.onAuthStateChange((event, next) => {
+      setSession(next);
+      if (event === "PASSWORD_RECOVERY" && next?.user?.id) {
+        recoveryOwner(next.user.id); setRecovering(true); setPassword("");
+      } else if (event === "INITIAL_SESSION") {
+        const owner = recoveryOwner();
+        setRecovering(!!owner && owner === next?.user?.id);
+        if (owner && owner !== next?.user?.id) recoveryOwner(null);
+      } else if (!next || (recoveryOwner() && recoveryOwner() !== next.user?.id)) {
+        recoveryOwner(null); setRecovering(false); setNewPassword(""); setConfirmation("");
+      }
+    });
+    if (recoveryLink) client.auth.initialize().then(({ error }) => {
+      if (error) {
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        recoveryOwner(null); setRecovering(false);
+        setMessage("This link is invalid or expired. Request a new reset email.");
+      }
+    });
     return () => subscription.unsubscribe();
   }, []);
   useEffect(() => {
@@ -116,17 +156,44 @@ export default function CloudPanel({ workspace, cloudMode, switchWorkspace }) {
   return <section className="bg-gray-100 p-4 print:hidden" aria-label="Cloud workspace">
     <h2 className="font-bold">Cloud workspace</h2>
     {configError && <p role="alert" className="text-red-700">{configError} Local mode remains available.</p>}
-    {client && (!session ? <form onSubmit={(e) => { e.preventDefault(); action(async () => {
-      const { error } = await client.auth.signInWithPassword({ email, password }); if (error) throw error;
+    {client && (recovering && session ? <form onSubmit={(e) => { e.preventDefault();
+      if (newPassword !== confirmation) { setMessage("Passwords do not match."); return; }
+      action(async () => {
+        try {
+          const { error } = await client.auth.updateUser({ password: newPassword });
+          if (error) throw error;
+        } catch { setMessage("Could not update password. Check the password requirements or request a new link and try again."); return; }
+        recoveryOwner(null); setRecovering(false); setNewPassword(""); setConfirmation(""); setMessage("Password updated.");
+      });
+    }} className="flex gap-2 flex-wrap items-end">
+      <h3 className="font-bold w-full">Set a new password</h3>
+      <label>New password <input type="password" autoComplete="new-password" required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="border rounded p-1" /></label>
+      <label>Confirm new password <input type="password" autoComplete="new-password" required value={confirmation} onChange={(e) => setConfirmation(e.target.value)} className="border rounded p-1" /></label>
+      <button disabled={busy} className="border rounded px-2">Update password</button>
+      <button type="button" disabled={busy} className="border rounded px-2" onClick={() => action(async () => { const { error } = await client.auth.signOut({ scope: "local" }); if (error) { setMessage("Could not sign out. Try again."); return; } setOwner(null); })}>Cancel and sign out</button>
+    </form> : !session ? <form onSubmit={(e) => { e.preventDefault(); action(async () => {
+      try { const { error } = await client.auth.signInWithPassword({ email, password }); if (error) throw error; }
+      catch { setMessage("Could not sign in. Check your credentials and try again."); return; }
       setPassword("");
     }); }} className="flex gap-2 flex-wrap items-end">
-      <label>Email <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="border rounded p-1" /></label>
-      <label>Password <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="border rounded p-1" /></label>
+      <label>Email <input ref={emailInput} type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="border rounded p-1" /></label>
+      <label>Password <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="border rounded p-1" /></label>
       <button disabled={busy} className="border rounded px-2">Sign in</button>
       <button type="button" disabled={busy} className="border rounded px-2" onClick={() => action(async () => {
-        const { error } = await client.auth.signUp({ email, password }); if (error) throw error;
+        try { const { error } = await client.auth.signUp({ email, password }); if (error) throw error; }
+        catch { setMessage("Could not sign up. Check the password requirements and try again later."); return; }
         setPassword(""); setMessage("Check your email for confirmation if required.");
       })}>Sign up</button>
+      <button type="button" disabled={busy} className="border rounded px-2" onClick={() => {
+        if (!emailInput.current.reportValidity()) return;
+        action(async () => {
+          try {
+            const redirectTo = window.location.origin + window.location.pathname;
+            await client.auth.resetPasswordForEmail(email, { redirectTo });
+          } catch { /* Use the same response for all outcomes. */ }
+          setMessage("If an account exists, a reset link may be sent. Check your email and spam folder; if it does not arrive, try again later.");
+        });
+      }}>Send reset email</button>
     </form> : <div className="flex gap-2 flex-wrap items-center">
       <span>Signed in as {session.user.email}</span>
       <button disabled={busy} className="border rounded px-2" onClick={() => action(openCloud)}>Open / reload cloud</button>
