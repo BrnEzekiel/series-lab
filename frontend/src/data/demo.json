@@ -1,0 +1,22 @@
+{
+  "blue": {
+    "name": "Fictional Aurora",
+    "players": [
+      { "role": "Top", "name": "Aspen", "championIds": ["Aatrox", "Ornn", "Gnar"] },
+      { "role": "Jungle", "name": "Brook", "championIds": ["Vi", "Sejuani", "LeeSin"] },
+      { "role": "Mid", "name": "Cedar", "championIds": ["Ahri", "Orianna", "Syndra"] },
+      { "role": "Bot", "name": "Dawn", "championIds": ["Jinx", "Ashe", "Xayah"] },
+      { "role": "Support", "name": "Echo", "championIds": ["Braum", "Nautilus", "Rakan"] }
+    ]
+  },
+  "red": {
+    "name": "Fictional Ember",
+    "players": [
+      { "role": "Top", "name": "Flint", "championIds": ["Ornn", "Renekton", "Gnar"] },
+      { "role": "Jungle", "name": "Grove", "championIds": ["Vi", "Maokai", "MonkeyKing"] },
+      { "role": "Mid", "name": "Harbor", "championIds": ["Ahri", "Azir", "Orianna"] },
+      { "role": "Bot", "name": "Indigo", "championIds": ["Jinx", "Jhin", "Ashe"] },
+      { "role": "Support", "name": "Juniper", "championIds": ["Rakan", "Lulu", "Braum"] }
+    ]
+  }
+}
