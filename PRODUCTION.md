@@ -33,7 +33,8 @@ before removing this warning.
 
 ## Release gates
 
-Apply the workspace migration to the intended project and verify grants, RLS,
+Apply both workspace migrations in order to the intended project (on an existing
+deployment apply only `20261128000001_workspace_size_limit.sql`) and verify grants, RLS,
 and the security-definer function against that actual database. Test anonymous
 access, two separate accounts, concurrent creation and saves, account switching,
 failed/ambiguous requests, and recovery of invalid data. The browser tests use
@@ -42,14 +43,15 @@ mocked cloud responses and do not establish backend isolation.
 Provision HTTPS hosting, Supabase Auth email confirmation and SMTP, exact site
 and redirect URL allowlists, rate limits, monitoring and alerts. Use only a
 public anon/publishable key in the frontend; protect privileged credentials and
-review access to logs and backups. The database currently accepts arbitrary
-JSON objects from authenticated users and has no application-level size quota;
-assess abuse controls, storage limits and costs before public access.
+review access to logs and backups. The database accepts arbitrary JSON objects
+up to 1 MiB of JSONB text per row after the new migration; existing oversized
+rows remain readable but must be reduced before updates. This is not a request
+size, rate, or total storage quota; assess abuse controls and costs before public access.
 
 Set up automated database backups and practice restoring them in a separate
 environment. Cloud edits are not autosaved; export before reload, sign-out or
-reconciliation. Export is a JSON download, not an in-app restore mechanism;
-document and test an operator-assisted recovery procedure. Decide retention,
+reconciliation. Export and confirmed in-app JSON restore are available, but are
+not a substitute for database backups; practice operator-assisted recovery. Decide retention,
 privacy, account deletion, and incident-response procedures before launch.
 
 Pass unit and browser tests, inspect print layouts and accessibility manually,

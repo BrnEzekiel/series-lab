@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
-import { loadWorkspace, newWorkspace } from "./draft";
+import { loadWorkspace, newWorkspace, validWorkspace } from "./draft";
 import { readCloud, saveCloud } from "./cloud";
 
 const url = import.meta.env.VITE_SUPABASE_URL;
@@ -24,8 +24,8 @@ export default function CloudPanel({ workspace, cloudMode, switchWorkspace }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(false);
-  const latest = useRef({ workspace, session });
-  latest.current = { workspace, session };
+  const latest = useRef({ workspace, session, cloudMode });
+  latest.current = { workspace, session, cloudMode };
 
   useEffect(() => {
     if (!client) return;
@@ -38,8 +38,6 @@ export default function CloudPanel({ workspace, cloudMode, switchWorkspace }) {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [cloudMode, session, owner, saved, workspace]);
-  if (!client) return configError ? <p role="alert" className="p-4 text-red-700">{configError} Local mode remains available.</p> : null;
-
   const attached = cloudMode && session?.user?.id === owner;
   const dirty = attached && JSON.stringify(workspace) !== saved;
   async function action(fn) {
@@ -92,9 +90,33 @@ export default function CloudPanel({ workspace, cloudMode, switchWorkspace }) {
     const href = URL.createObjectURL(blob);
     const link = document.createElement("a"); link.href = href; link.download = "series-lab-workspace.json"; link.click(); URL.revokeObjectURL(href);
   }
+  async function restoreDraft(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const previous = latest.current;
+    setBusy(true); setMessage("");
+    try {
+      if (file.size > 1048576) throw new Error("Restore file exceeds the 1 MiB limit; nothing was changed.");
+      const text = await file.text();
+      let next;
+      try { next = JSON.parse(text); } catch { throw new Error("Invalid JSON; nothing was changed."); }
+      if (!validWorkspace(next)) throw new Error("Invalid or unsupported workspace; nothing was changed.");
+      if (latest.current.workspace !== previous.workspace || latest.current.session?.user?.id !== previous.session?.user?.id || latest.current.cloudMode !== previous.cloudMode) {
+        throw new Error("Workspace or account changed while reading; nothing was replaced. Try again.");
+      }
+      if (!window.confirm(previous.cloudMode
+        ? "Replace the current draft with this file? Cloud data changes only when you save; conflicts still require reconciliation."
+        : "Replace the current local workspace with this file? This overwrites the browser workspace backup.")) return;
+      switchWorkspace(next, previous.cloudMode);
+      setMessage(previous.cloudMode ? "Workspace restored into the editor. Save cloud to upload it when available." : "Workspace restored locally.");
+    } catch (error) { setMessage(error.message || "Could not read the file; nothing was changed."); }
+    finally { setBusy(false); }
+  }
   return <section className="bg-gray-100 p-4 print:hidden" aria-label="Cloud workspace">
     <h2 className="font-bold">Cloud workspace</h2>
-    {!session ? <form onSubmit={(e) => { e.preventDefault(); action(async () => {
+    {configError && <p role="alert" className="text-red-700">{configError} Local mode remains available.</p>}
+    {client && (!session ? <form onSubmit={(e) => { e.preventDefault(); action(async () => {
       const { error } = await client.auth.signInWithPassword({ email, password }); if (error) throw error;
       setPassword("");
     }); }} className="flex gap-2 flex-wrap items-end">
@@ -111,10 +133,12 @@ export default function CloudPanel({ workspace, cloudMode, switchWorkspace }) {
       {attached && <><button disabled={busy || conflict} className="border rounded px-2" onClick={() => action(save)}>Save cloud</button>
         <button disabled={busy} className="border rounded px-2" onClick={importLocal}>Import local backup</button></>}
       <button disabled={busy} className="border rounded px-2" onClick={() => action(async () => { const { error } = await client.auth.signOut(); if (error) throw error; setOwner(null); })}>Sign out</button>
-    </div>}
+    </div>)}
     <div className="flex gap-2 flex-wrap items-center mt-2">
       <span>{cloudMode ? (attached ? `Cloud revision ${revision}${dirty ? " · unsaved changes" : ""}` : "Cloud draft detached; edits are not saved") : "Local mode"}</span>
-      {cloudMode && <><button disabled={busy} className="border rounded px-2" onClick={localMode}>Open local backup</button><button className="border rounded px-2" onClick={exportDraft}>Export current draft</button></>}
+      {cloudMode && <button disabled={busy} className="border rounded px-2" onClick={localMode}>Open local backup</button>}
+      <button className="border rounded px-2" onClick={exportDraft}>Export current draft</button>
+      <label>Restore workspace JSON <input type="file" accept=".json,application/json" disabled={busy} onChange={restoreDraft} /></label>
     </div>
     {message && <p role="status" className="text-sm mt-2">{message}</p>}
   </section>;

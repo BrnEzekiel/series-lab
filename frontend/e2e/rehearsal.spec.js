@@ -1,4 +1,28 @@
 import { test, expect } from "@playwright/test";
+import { newWorkspace, WORKSPACE_KEY } from "../src/draft.js";
+
+test("restore validates, confirms, and persists a local workspace", async ({ page }) => {
+  await page.goto("/");
+  const input = page.getByLabel("Restore workspace JSON");
+  const upload = (content) => input.setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(content) });
+  await upload("{");
+  await expect(page.getByRole("status")).toContainText("Invalid JSON");
+  await upload(JSON.stringify({ version: 99 }));
+  await expect(page.getByRole("status")).toContainText("Invalid or unsupported");
+  await upload(" ".repeat(1048577));
+  await expect(page.getByRole("status")).toContainText("1 MiB limit");
+  const restored = newWorkspace();
+  restored.scenarios[0].series.blueName = "Restored team";
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await upload(JSON.stringify(restored));
+  expect(await page.evaluate((key) => localStorage.getItem(key), WORKSPACE_KEY)).toBeNull();
+  page.once("dialog", (dialog) => dialog.accept());
+  await upload(JSON.stringify(restored));
+  await expect(page.getByRole("status")).toContainText("restored locally");
+  await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key))?.scenarios[0].series.blueName, WORKSPACE_KEY)).toBe("Restored team");
+  await page.reload();
+  await expect(page.getByText("Restored team", { exact: false }).first()).toBeVisible();
+});
 
 test.beforeEach(async ({ page }) => {
   await page.route("https://ddragon.leagueoflegends.com/**", (route) => route.abort());
@@ -37,6 +61,10 @@ test("rehearsal, branch, comparison, reload and report", async ({ page }) => {
 test("narrow layout and keyboard access", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Export current draft" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByLabel("Restore workspace JSON")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Try fictional demo" })).toBeFocused();
   await page.keyboard.press("Enter");

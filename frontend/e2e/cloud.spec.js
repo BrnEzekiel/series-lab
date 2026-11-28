@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { newWorkspace } from "../src/draft.js";
 
 test("an ambiguous save keeps the draft and blocks retries until reload", async ({ page }) => {
   await page.route("https://cloud.example.test/**", async (route) => {
@@ -19,4 +20,10 @@ test("an ambiguous save keeps the draft and blocks retries until reload", async 
   await expect(page.getByRole("status")).toContainText("may have reached the server");
   await expect(page.getByRole("button", { name: "Save cloud" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Export current draft" })).toBeVisible();
+  const restored = newWorkspace();
+  restored.scenarios[0].series.blueName = "Restored team";
+  await page.getByLabel("Restore workspace JSON").setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(restored)) });
+  await expect(page.getByRole("status")).toContainText("restored into the editor");
+  await expect(page.getByText("unsaved changes")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save cloud" })).toBeDisabled();
 });
